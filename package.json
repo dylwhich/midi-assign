@@ -7,6 +7,10 @@
   "author": "Dylan Whichard",
   "license": "MIT",
   "dependencies": {
+    "browserify": "^17.0.1",
     "midi-file": "^1.2.4"
+  },
+  "scripts": {
+    "build-js": "browserify ./src/index.js -o ./public/bundle.js"
   }
 }
