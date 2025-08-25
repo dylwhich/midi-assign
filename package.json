@@ -1,0 +1,9 @@
+{
+  "name": "midi-assign",
+  "version": "1.0.0",
+  "description": "Makes it easier to assign MIDI instruments",
+  "main": "index.js",
+  "repository": "https://github.com/dylwhich/midi-assign",
+  "author": "Dylan Whichard",
+  "license": "MIT"
+}
