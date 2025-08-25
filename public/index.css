@@ -1,0 +1,7 @@
+#files-container > div:nth-child(2n) {
+  background: #ffeecc;
+}
+
+#files-container > div:nth-child(2n+1) {
+  background: #eeeeee;
+}

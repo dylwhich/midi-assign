@@ -2,9 +2,15 @@
 <html>
   <head>
     <title>MIDI Assign</title>
+    <link rel="stylesheet" href="index.css" type="text/css"/>
   </head>
   <body>
-    <div id="drop-zone">Drag a MIDI file here to start</div>
+    <div id="drop-zone">
+      <form name="upload-form"><div><input id="upload-input" type="file" accept=".mid,.midi,.kar,audio/midi,audio/x-midi" multiple /></div></form>
+      <p>Select or Drag Over MIDI files to start!</p>
+    </div>
+    <div id="files-container">
+    </div>
     <script src="bundle.js" type="text/javascript"></script>
   </body>
 </html>
