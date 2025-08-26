@@ -312,6 +312,8 @@ function init() {
   dropZone.addEventListener("dragover", dragOverHandler);
 
   uploadInput.addEventListener("change", uploadHandler, false);
+
+  window.fileNodeMap = {};
 }
 
 function dropHandler(ev) {
@@ -342,19 +344,30 @@ function dragOverHandler(ev) {
 
 function uploadHandler() {
   const fileList = this.files;
-  console.log(`upload contains ${fileList.length} files`);
   [...fileList].forEach((item, i) => {
     handleMidiFile(item);
   });
 }
 
 function handleMidiFile(file) {
-  console.log(`We are expected to handle MIDI file ${file.name} now!`);
-
   const filesContainer = document.getElementById("files-container");
 
-  getTracks(file).then(function(tracks) {
-    createFileNode(file, filesContainer, tracks);
+  getTracks(file).then(function(res) {
+    let midi = res[0];
+    let tracks = res[1];
+
+    let node = createFileNode(file, tracks);
+    if (window.fileNodeMap[file.name]) {
+      // Replace existing node if one exists
+      filesContainer.replaceChild(node, window.fileNodeMap[file.name].node);
+    } else {
+      filesContainer.appendChild(node);
+      window.fileNodeMap[file.name] = {};
+    }
+
+    window.fileNodeMap[file.name].node = node;
+    window.fileNodeMap[file.name].midi = midi;
+    window.fileNodeMap[file.name].tracks = tracks;
   });
 }
 
@@ -374,15 +387,15 @@ function setupProgramSelect(bankNum, progNum, selectElement) {
     } else {
       opt.innerText = `${i}`;
     }
-    if (i === progNum) {
+    if (i == progNum) {
       opt.selected = true;
     }
     selectElement.appendChild(opt);
   }
 }
 
-function createInstrumentSelectNode(curBank, curProg) {
-  var container = document.createElement("div");
+function createInstrumentSelectNode(curBank, curProg, cb) {
+  var container = document.createElement("span");
   var bankSelect = document.createElement("select");
   var progSelect = document.createElement("select");
 
@@ -396,12 +409,21 @@ function createInstrumentSelectNode(curBank, curProg) {
     bankSelect.appendChild(opt);
   }
 
+  if (curBank && curBank >= banks.length) {
+    var opt = document.createElement("option");
+    opt.value = curBank;
+    opt.innerText = `${curBank}`;
+    opt.selected = true;
+    bankSelect.appendChild(opt);
+  }
+
   bankSelect.dataset.programSelect = progSelect;
 
   let progs = curBank ? programs[curBank] : programs[0];
   setupProgramSelect(curBank, curProg, progSelect)
 
-  bankSelect.addEventListener("change", function() { setupProgramSelect(this.selectedIndex, this.nextElementSibling.selectedIndex, this.nextElementSibling); });
+  bankSelect.addEventListener("change", function() { setupProgramSelect(this.value, this.nextElementSibling.value, this.nextElementSibling); cb(this.value, this.nextElementSibling.value); });
+  progSelect.addEventListener("change", function() { cb(this.previousElementSibling.value, this.value); });
 
   container.appendChild(bankSelect);
   container.appendChild(progSelect);
@@ -409,32 +431,67 @@ function createInstrumentSelectNode(curBank, curProg) {
   return container;
 }
 
-function createFileNode(file, parent, tracks) {
+function createFileNode(file, tracks) {
   var root = document.createElement("div");
+  root.classList.add("song");
 
   var title = document.createElement("span");
   title.innerText = file.name;
 
   var trackList = document.createElement("ul");
   [...tracks].forEach((item, i) => {
-    var trackName = document.createElement("li");
-    trackName.innerText = `Track ${i}: ${item.name}`;
-    trackList.appendChild(trackName);
-    trackList.appendChild(createInstrumentSelectNode(item.bankCoarse || 0, item.program || 0));
+    var listItem = document.createElement("li");
+    var itemContainer = document.createElement("div");
+    itemContainer.classList.add("track");
+
+    var trackName = document.createElement("span");
+    trackName.innerText = `Track ${i}: ${item.name || "<Untitled Track>"}`;
+    if (item.noteCh != -1) {
+      trackName.innerText += ` (Ch ${item.noteCh})`;
+    }
+    itemContainer.appendChild(trackName);
+
+    if (item.instName) {
+      var instName = document.createElement("span");
+      instName.innerText = `${item.instName}`;
+      itemContainer.appendChild(instName);
+    }
+
+    if (item.program || item.bankCoarse || item.bankFine) {
+      itemContainer.appendChild(
+        createInstrumentSelectNode(
+          (item.bankCoarse || 0) << 7 | (item.bankFine || 0),
+          item.program || 0,
+          function(bank, prog) {
+            let info = window.fileNodeMap[file.name];
+            info.tracks[i].newBank = bank;
+            info.tracks[i].newProg = prog;
+          }
+      ));
+    } else {
+      listItem.classList.add("not-set");
+    }
+    listItem.appendChild(itemContainer);
+    trackList.appendChild(listItem);
   });
 
+  var saveButton = document.createElement("button");
+  saveButton.innerText = "Save";
+  saveButton.addEventListener("click", function() { downloadMidiFile(file.name); });
+
   root.appendChild(title);
+  root.appendChild(document.createElement("br"));
+  root.appendChild(saveButton);
   root.appendChild(trackList);
-  parent.appendChild(root);
+
+  return root;
 }
 
 function getTracks(file) {
-  return file.arrayBuffer().then(function(arrBuffer) {
-    const buffer = new Uint8ClampedArray(arrBuffer);
-    console.log("buffer", buffer);
-    console.log("first 4 bytes", buffer[0], buffer[1], buffer[2], buffer[3]);
+  console.log("file", file);
+  return file.bytes().then(function(buffer) {
     const midi = midiFile.parseMidi(buffer);
-    console.log(midi.tracks);
+    console.log(file.name, midi.tracks);
 
     let trackInfos = [];
 
@@ -447,23 +504,92 @@ function getTracks(file) {
         // - programChange
         // - bank select (controller, controllerType: 32
         let trackInfo = {};
-        for (const event of track) {
+        let nameIdx = -1;
+        let progIdx = -1;
+        let bankCoarseIdx = -1;
+        let bankFineIdx = -1;
+        let instIdx = -1;
+        let noteCh = -1;
+        for (let evtIdx = 0; evtIdx < track.length; evtIdx++) {
+          const event = track[evtIdx];
           if (event.type === "trackName") {
             trackInfo.name = event.text;
+            nameIdx = evtIdx;
           } else if (event.type === "programChange") {
             trackInfo.program = event.programNumber;
+            progIdx = evtIdx;
+            noteCh = event.channel;
           } else if (event.type === "controller" && event.controllerType == 0) {
             trackInfo.bankCoarse = event.value;
+            bankCoarseIdx = evtIdx;
+            noteCh = event.channel;
           } else if (event.type === "controller" && event.controllerType == 32) {
             trackInfo.bankFine = event.value;
-          } else if (event.deltaTime != 0) {
+            bankFineIdx = evtIdx;
+            noteCh = event.channel;
+          } else if (event.type == "instrumentName") {
+            trackInfo.instName = event.value;
+            instIdx = evtIdx;
+          } else if (noteCh == -1 && event.type == "noteOn" || event.type == "noteOff") {
+            noteCh = event.channel;
+          } else if (event.deltaTime != 0 && noteCh != -1) {
             break;
           }
         }
+        trackInfo.indexes = {name: nameIdx, prog: progIdx, bankCoarse: bankCoarseIdx, bankFine: bankFineIdx, inst: instIdx };
+        trackInfo.noteCh = noteCh;
         trackInfos.push(trackInfo);
     }
-    return trackInfos;
+    return [midi, trackInfos];
   });
+}
+
+function downloadMidiFile(name) {
+  let info = window.fileNodeMap[name];
+  let newMidi = structuredClone(window.fileNodeMap[name].midi);
+
+  for (let i = 0; i < newMidi.tracks.length; i++) {
+    let track = newMidi.tracks[i];
+    let trackInfo = info.tracks[i];
+    if (trackInfo.newProg || trackInfo.newBank) {
+      console.log(`File ${name} Track ${i} was changed to ${trackInfo.newBank}, ${trackInfo.newProg}`);
+
+      let insertIndex = 0;
+//      for (let evtIdx = 0; evtIdx < newMidi.tracks[i].length; evtIdx++) {
+//        if (event.meta
+//      }
+
+      if (trackInfo.indexes.bankCoarse != -1) {
+        track[trackInfo.indexes.bankCoarse].programNumber = trackInfo.newProg;
+      } else {
+        console.log("not editing, unknown index");
+      }
+
+      if (trackInfo.indexes.bankFine != -1) {
+      } else {
+        console.log("not editing, unknown index");
+      }
+
+      if (trackInfo.indexes.prog != -1) {
+        // program index is known, just edit the event
+        track[trackInfo.indexes.prog].programNumber = trackInfo.newProg;
+      } else {
+        console.log("not editing, unknown index");
+      }
+    } else {
+      console.log(`File ${name} Track ${i} was not changed`);
+    }
+  }
+
+  console.log("download file", info);
+
+  const midiOutData = Buffer.from(midiFile.writeMidi(newMidi));
+  const link = document.createElement("a");
+  const blob = new Blob([midiOutData], {type: "audio/midi"});
+  const url = URL.createObjectURL(blob);
+  link.setAttribute("href", url);
+  link.setAttribute("download", name);
+  link.click();
 }
 
 init();
