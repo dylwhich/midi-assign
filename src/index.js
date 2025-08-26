@@ -437,6 +437,7 @@ function createInstrumentSelectNode(curBank, curProg, cb) {
 function createFileNode(file, tracks) {
   var root = document.createElement("div");
   root.classList.add("song");
+  root.dataset.fileName = file.name;
 
   var title = document.createElement("span");
   title.innerText = file.name;
@@ -460,7 +461,7 @@ function createFileNode(file, tracks) {
       itemContainer.appendChild(instName);
     }
 
-    if (item.program || item.bankCoarse || item.bankFine) {
+    if (item.program !== undefined || item.bankCoarse !== undefined || item.bankFine !== undefined) {
       itemContainer.appendChild(
         createInstrumentSelectNode(
           (item.bankCoarse || 0) << 7 | (item.bankFine || 0),
@@ -471,8 +472,12 @@ function createFileNode(file, tracks) {
             info.tracks[i].newProg = prog;
           }
       ));
-    } else {
+    } else if (item.noteCh != -1) {
       listItem.classList.add("not-set");
+      let addNewButton = document.createElement("button");
+      addNewButton.innerText = "+";
+      addNewButton.addEventListener("click", () => { handleAddSettingButton(addNewButton, file.name, i); });
+      itemContainer.appendChild(addNewButton);
     }
     listItem.appendChild(itemContainer);
     trackList.appendChild(listItem);
@@ -488,6 +493,19 @@ function createFileNode(file, tracks) {
   root.appendChild(trackList);
 
   return root;
+}
+
+function handleAddSettingButton(addNewButton, name, trackNum) {
+  let container = addNewButton.parentNode;
+  let node = window.fileNodeMap[name].tracks[trackNum];
+  // make a new instrument select and swap this button out for it
+  container.replaceChild(createInstrumentSelectNode(0, 0, function(bank, prog) {
+    node.newBank = bank;
+    node.newProg = prog;
+    console.log(`newBank = ${bank}, newProg = ${prog} for song ${name}`);
+  }), addNewButton);
+  node.newBank = 0;
+  node.newProg = 0;
 }
 
 function getTracks(file) {
@@ -560,7 +578,7 @@ function downloadMidiFile(name) {
   for (let i = 0; i < newMidi.tracks.length; i++) {
     let track = newMidi.tracks[i];
     let trackInfo = info.tracks[i];
-    if (trackInfo.newProg || trackInfo.newBank) {
+    if (trackInfo.newProg !== undefined || trackInfo.newBank !== undefined) {
       console.log(`File ${name} Track ${i} was changed to ${trackInfo.newBank}, ${trackInfo.newProg}`);
 
       let insertIndex = 0;
@@ -569,21 +587,30 @@ function downloadMidiFile(name) {
 //      }
 
       if (trackInfo.indexes.bankCoarse != -1) {
-        track[trackInfo.indexes.bankCoarse].programNumber = trackInfo.newProg;
+        track[trackInfo.indexes.bankCoarse].value = (trackInfo.newBank >> 7);
+        console.log("updated bankCoasre", track[trackInfo.indexes.bankCoarse]);
       } else {
-        console.log("not editing, unknown index");
+        track.splice(insertIndex, 0, {deltaTime: 0, channel: trackInfo.noteCh, controllerType: 0, type: "controller", value: (trackInfo.newBank >> 7)});
+        console.log("new baneCoarse", track[insertIndex]);
+        insertIndex++;
       }
 
       if (trackInfo.indexes.bankFine != -1) {
+        track[trackInfo.indexes.bankFine].value = (trackInfo.newBank & 0x7F);
+        console.log("updated bankFine", track[trackInfo.indexes.bankFine]);
       } else {
-        console.log("not editing, unknown index");
+        track.splice(insertIndex, 0, {deltaTime: 0, channel: trackInfo.noteCh, controllerType: 32, type: "controller", value: (trackInfo.newBank & 0x7F)});
+        console.log("new bankFine", track[insertIndex]);
+        insertIndex++;
       }
 
       if (trackInfo.indexes.prog != -1) {
         // program index is known, just edit the event
         track[trackInfo.indexes.prog].programNumber = trackInfo.newProg;
+        console.log("updated prog", track[trackInfo.indexes.prog]);
       } else {
-        console.log("not editing, unknown index");
+        track.splice(insertIndex, 0, {deltaTime: 0, channel: trackInfo.noteCh, type: "programChange", programNumber: trackInfo.newProg});
+        console.log("new prog", track[insertIndex]);
       }
     } else {
       console.log(`File ${name} Track ${i} was not changed`);
