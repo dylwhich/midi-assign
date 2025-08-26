@@ -307,13 +307,16 @@ function init() {
   // Just have the entire window be the drop target
   const dropZone = window;
   const uploadInput = document.getElementById("upload-input");
+  const saveAllButton = document.getElementById("save-all-button");
 
   dropZone.addEventListener("drop", dropHandler);
   dropZone.addEventListener("dragover", dragOverHandler);
 
   uploadInput.addEventListener("change", uploadHandler, false);
 
-  window.fileNodeMap = {};
+  saveAllButton.addEventListener("click", downloadAllMidiFiles);
+
+  window.fileNodeMap = new Map();
 }
 
 function dropHandler(ev) {
@@ -542,6 +545,12 @@ function getTracks(file) {
     }
     return [midi, trackInfos];
   });
+}
+
+function downloadAllMidiFiles() {
+  for (let name in window.fileNodeMap) {
+    downloadMidiFile(name);
+  }
 }
 
 function downloadMidiFile(name) {
