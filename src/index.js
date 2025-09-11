@@ -402,6 +402,9 @@ function createInstrumentSelectNode(curBank, curProg, cb) {
   var bankSelect = document.createElement("select");
   var progSelect = document.createElement("select");
 
+  bankSelect.classList.add("bank");
+  progSelect.classList.add("program");
+
   for (let i = 0; i < banks.length; i++) {
     var opt = document.createElement("option");
     opt.value = i;
@@ -434,6 +437,25 @@ function createInstrumentSelectNode(curBank, curProg, cb) {
   return container;
 }
 
+function createChannelSelectNode(curChannel, cb) {
+  var root = document.createElement("select");
+  for (let i = 0; i < 16; i++) {
+    var item = document.createElement("option");
+    if (i == 9) {
+      item.innerText = `Percussion (9)`;
+    } else {
+      item.innerText = `Channel ${i}`;
+    }
+    item.value = i;
+    root.appendChild(item);
+  }
+  root.classList.add("channel");
+
+  root.addEventListener("change", function() { cb(this.value); });
+
+  return root;
+}
+
 function createFileNode(file, tracks) {
   var root = document.createElement("div");
   root.classList.add("song");
@@ -450,10 +472,12 @@ function createFileNode(file, tracks) {
 
     var trackName = document.createElement("span");
     trackName.innerText = `Track ${i}: ${item.name || "<Untitled Track>"}`;
-    if (item.noteCh != -1) {
-      trackName.innerText += ` (Ch ${item.noteCh})`;
-    }
     itemContainer.appendChild(trackName);
+
+    if (item.noteCh != -1) {
+      let curCh = item.newChannel || item.noteCh;
+      itemContainer.appendChild(createChannelSelectNode(curCh, function(ch) { item.newChannel = ch; }));
+    }
 
     if (item.instName) {
       var instName = document.createElement("span");
@@ -575,10 +599,12 @@ function downloadMidiFile(name) {
   let info = window.fileNodeMap[name];
   let newMidi = structuredClone(window.fileNodeMap[name].midi);
 
+  console.log(`Downloading file ${name}...`);
+
   for (let i = 0; i < newMidi.tracks.length; i++) {
     let track = newMidi.tracks[i];
     let trackInfo = info.tracks[i];
-    if (trackInfo.newProg !== undefined || trackInfo.newBank !== undefined) {
+    if (trackInfo.newProg !== undefined || trackInfo.newBank !== undefined || trackInfo.newChannel !== undefined) {
       console.log(`File ${name} Track ${i} was changed to ${trackInfo.newBank}, ${trackInfo.newProg}`);
 
       let insertIndex = 0;
@@ -611,6 +637,17 @@ function downloadMidiFile(name) {
       } else {
         track.splice(insertIndex, 0, {deltaTime: 0, channel: trackInfo.noteCh, type: "programChange", programNumber: trackInfo.newProg});
         console.log("new prog", track[insertIndex]);
+      }
+
+      if (trackInfo.newChannel !== undefined && trackInfo.newChannel != -1) {
+        let changed = 0;
+        for (let evtIdx = 0; evtIdx < track.length; evtIdx++) {
+          if (track[evtIdx].channel !== undefined) {
+            track[evtIdx].channel = trackInfo.newChannel;
+            changed++;
+          }
+        }
+        console.log(`Updated ${changed} of ${track.length} events to new channel ${trackInfo.newChannel}`);
       }
     } else {
       console.log(`File ${name} Track ${i} was not changed`);
