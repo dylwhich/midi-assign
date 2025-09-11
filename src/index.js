@@ -605,38 +605,43 @@ function downloadMidiFile(name) {
     let track = newMidi.tracks[i];
     let trackInfo = info.tracks[i];
     if (trackInfo.newProg !== undefined || trackInfo.newBank !== undefined || trackInfo.newChannel !== undefined) {
-      console.log(`File ${name} Track ${i} was changed to ${trackInfo.newBank}, ${trackInfo.newProg}`);
+      console.log(`File ${name} Track ${i} was changed to ${trackInfo.newBank}, ${trackInfo.newProg}, Ch ${trackInfo.newChannel}`);
 
       let insertIndex = 0;
 //      for (let evtIdx = 0; evtIdx < newMidi.tracks[i].length; evtIdx++) {
 //        if (event.meta
 //      }
+      let noteCh = trackInfo.newChannel || trackInfo.noteCh;
 
-      if (trackInfo.indexes.bankCoarse != -1) {
-        track[trackInfo.indexes.bankCoarse].value = (trackInfo.newBank >> 7);
-        console.log("updated bankCoasre", track[trackInfo.indexes.bankCoarse]);
-      } else {
-        track.splice(insertIndex, 0, {deltaTime: 0, channel: trackInfo.noteCh, controllerType: 0, type: "controller", value: (trackInfo.newBank >> 7)});
-        console.log("new baneCoarse", track[insertIndex]);
-        insertIndex++;
+      if (trackInfo.newBank !== undefined) {
+        if (trackInfo.indexes.bankCoarse != -1) {
+          track[trackInfo.indexes.bankCoarse].value = (trackInfo.newBank >> 7);
+          console.log("updated bankCoasre", track[trackInfo.indexes.bankCoarse]);
+        } else {
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, controllerType: 0, type: "controller", value: (trackInfo.newBank >> 7)});
+          console.log("new baneCoarse", track[insertIndex]);
+          insertIndex++;
+        }
+
+        if (trackInfo.indexes.bankFine != -1) {
+          track[trackInfo.indexes.bankFine].value = (trackInfo.newBank & 0x7F);
+          console.log("updated bankFine", track[trackInfo.indexes.bankFine]);
+        } else {
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, controllerType: 32, type: "controller", value: (trackInfo.newBank & 0x7F)});
+          console.log("new bankFine", track[insertIndex]);
+          insertIndex++;
+        }
       }
 
-      if (trackInfo.indexes.bankFine != -1) {
-        track[trackInfo.indexes.bankFine].value = (trackInfo.newBank & 0x7F);
-        console.log("updated bankFine", track[trackInfo.indexes.bankFine]);
-      } else {
-        track.splice(insertIndex, 0, {deltaTime: 0, channel: trackInfo.noteCh, controllerType: 32, type: "controller", value: (trackInfo.newBank & 0x7F)});
-        console.log("new bankFine", track[insertIndex]);
-        insertIndex++;
-      }
-
-      if (trackInfo.indexes.prog != -1) {
-        // program index is known, just edit the event
-        track[trackInfo.indexes.prog].programNumber = trackInfo.newProg;
-        console.log("updated prog", track[trackInfo.indexes.prog]);
-      } else {
-        track.splice(insertIndex, 0, {deltaTime: 0, channel: trackInfo.noteCh, type: "programChange", programNumber: trackInfo.newProg});
-        console.log("new prog", track[insertIndex]);
+      if (trackInfo.newProg !== undefined) {
+        if (trackInfo.indexes.prog != -1) {
+          // program index is known, just edit the event
+          track[trackInfo.indexes.prog].programNumber = trackInfo.newProg;
+          console.log("updated prog", track[trackInfo.indexes.prog]);
+        } else {
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "programChange", programNumber: trackInfo.newProg});
+          console.log("new prog", track[insertIndex]);
+        }
       }
 
       if (trackInfo.newChannel !== undefined && trackInfo.newChannel != -1) {
