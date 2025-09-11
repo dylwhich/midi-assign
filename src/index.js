@@ -447,11 +447,14 @@ function createChannelSelectNode(curChannel, cb) {
       item.innerText = `Channel ${i}`;
     }
     item.value = i;
+    if (i == curChannel) {
+      item.selected = true;
+    }
     root.appendChild(item);
   }
   root.classList.add("channel");
 
-  root.addEventListener("change", function() { cb(this.value); });
+  root.addEventListener("change", function() { cb(parseInt(this.value)); });
 
   return root;
 }
