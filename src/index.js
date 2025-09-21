@@ -495,8 +495,8 @@ function createFileNode(file, tracks) {
           item.program || 0,
           function(bank, prog) {
             let info = window.fileNodeMap[file.name];
-            info.tracks[i].newBank = bank;
-            info.tracks[i].newProg = prog;
+            info.tracks[i].newBank = parseInt(bank);
+            info.tracks[i].newProg = parseInt(prog);
           }
       ));
     } else if (item.noteCh != -1) {
@@ -594,7 +594,26 @@ function getTracks(file) {
 
 function downloadAllMidiFiles() {
   for (let name in window.fileNodeMap) {
+    console.log(`name: ${name}`);
     downloadMidiFile(name);
+  }
+}
+
+function incrementIndexes(spliceIndex, indexes, which) {
+  if (which != "bankCoarse" && indexes.bankCoarse >= spliceIndex) {
+    indexes.bankCoarse++;
+  }
+  if (which != "bankFine" && indexes.bankFine >= spliceIndex) {
+    indexes.bankFine++;
+  }
+  if (which != "prog" && indexes.prog >= spliceIndex) {
+    indexes.prog++;
+  }
+  if (which != "nameIdx" && indexes.nameIdx >= spliceIndex) {
+    indexes.nameIdx++;
+  }
+  if (which != "instIdx" && indexes.instIdx >= spliceIndex) {
+    indexes.instIdx++;
   }
 }
 
@@ -622,6 +641,7 @@ function downloadMidiFile(name) {
           console.log("updated bankCoasre", track[trackInfo.indexes.bankCoarse]);
         } else {
           track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, controllerType: 0, type: "controller", value: (trackInfo.newBank >> 7)});
+          incrementIndexes(insertIndex, trackInfo.indexes, "bankCoarse");
           console.log("new baneCoarse", track[insertIndex]);
           insertIndex++;
         }
@@ -631,6 +651,7 @@ function downloadMidiFile(name) {
           console.log("updated bankFine", track[trackInfo.indexes.bankFine]);
         } else {
           track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, controllerType: 32, type: "controller", value: (trackInfo.newBank & 0x7F)});
+          incrementIndexes(insertIndex, trackInfo.indexes, "bankFine");
           console.log("new bankFine", track[insertIndex]);
           insertIndex++;
         }
@@ -643,7 +664,9 @@ function downloadMidiFile(name) {
           console.log("updated prog", track[trackInfo.indexes.prog]);
         } else {
           track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "programChange", programNumber: trackInfo.newProg});
+          incrementIndexes(insertIndex, trackInfo.indexes, "prog");
           console.log("new prog", track[insertIndex]);
+          insertIndex++;
         }
       }
 
