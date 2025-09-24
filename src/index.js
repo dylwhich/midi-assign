@@ -537,7 +537,8 @@ function handleAddSettingButton(addNewButton, name, trackNum) {
 
 function getTracks(file) {
   console.log("file", file);
-  return file.bytes().then(function(buffer) {
+  return file.arrayBuffer().then(function(arrayBuffer) {
+    let buffer = new Uint8Array(arrayBuffer);
     const midi = midiFile.parseMidi(buffer);
     console.log(file.name, midi.tracks);
 
