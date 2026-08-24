@@ -4,6 +4,7 @@ const banks = [
   "General MIDI",
   "MAGFest",
   "MMX",
+  "Z3"
 ];
 
 const programs = [[
@@ -299,6 +300,131 @@ const programs = [[
     null,
     null,
     "Reverse Cymbal",
+],
+[
+  "Piano",
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  "Bell",
+  null,
+  null, // 010
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null, // 020
+  null,
+  null,
+  null,
+  null, // 024
+  null,
+  null,
+  null,
+  null,
+  null,
+  null, // 030
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null, // 040
+  null,
+  null,
+  null,
+  null,
+  null,
+  "Harp", // 046
+  null,
+  "Timpani", // 048
+  null,
+  "Strings", // 50
+  null,
+  null,
+  null,
+  "Voice", // 054
+  null,
+  "Trumpet", // 056
+  null,
+  null,
+  "Trumpet Octave", // 059
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null, // 070
+  null,
+  null,
+  "Flute",
+  null,
+  null,
+  "Wind",
+  null,
+  null,
+  null,
+  null, // 080
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null, // 090
+  null,
+  null,
+  null,
+  null,
+  null,
+  "Rain", // 96
+  null,
+  null,
+  null,
+  null, // 100
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null, // 110
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null,
+  null, // 120
+  null,
+  "Water", // 122
 ],
 ];
 
