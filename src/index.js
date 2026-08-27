@@ -765,11 +765,12 @@ function downloadMidiFile(name) {
       if (trackInfo.newBank !== undefined) {
         if (trackInfo.indexes.bankCoarse != -1) {
           track[trackInfo.indexes.bankCoarse].value = (trackInfo.newBank >> 7);
-          console.log("updated bankCoasre", track[trackInfo.indexes.bankCoarse]);
+          console.log("updated bankCoarse", track[trackInfo.indexes.bankCoarse]);
         } else {
           track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, controllerType: 0, type: "controller", value: (trackInfo.newBank >> 7)});
           incrementIndexes(insertIndex, trackInfo.indexes, "bankCoarse");
-          console.log("new baneCoarse", track[insertIndex]);
+          trackInfo.indexes.bankCoarse = insertIndex;
+          console.log("new bankCoarse", track[insertIndex]);
           insertIndex++;
         }
 
@@ -779,6 +780,7 @@ function downloadMidiFile(name) {
         } else {
           track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, controllerType: 32, type: "controller", value: (trackInfo.newBank & 0x7F)});
           incrementIndexes(insertIndex, trackInfo.indexes, "bankFine");
+          trackInfo.indexes.bankFine = insertIndex;
           console.log("new bankFine", track[insertIndex]);
           insertIndex++;
         }
@@ -787,11 +789,13 @@ function downloadMidiFile(name) {
       if (trackInfo.newProg !== undefined) {
         if (trackInfo.indexes.prog != -1) {
           // program index is known, just edit the event
+          console.log("original prog", track[trackInfo.indexes.prog]);
           track[trackInfo.indexes.prog].programNumber = trackInfo.newProg;
           console.log("updated prog", track[trackInfo.indexes.prog]);
         } else {
           track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "programChange", programNumber: trackInfo.newProg});
           incrementIndexes(insertIndex, trackInfo.indexes, "prog");
+          trackInfo.indexes.prog = insertIndex;
           console.log("new prog", track[insertIndex]);
           insertIndex++;
         }
@@ -821,6 +825,8 @@ function downloadMidiFile(name) {
   link.setAttribute("href", url);
   link.setAttribute("download", name);
   link.click();
+
+  window.fileNodeMap[name].midi = newMidi;
 }
 
 init();
