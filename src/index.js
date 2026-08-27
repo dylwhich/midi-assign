@@ -509,18 +509,31 @@ function setupProgramSelect(bankNum, progNum, selectElement) {
 
   // Add the new values
   let progs = bankNum ? programs[bankNum] : programs[0];
-  for (let i = 0; i < 128; i++) {
-    var opt = document.createElement("option");
-    opt.value = i;
-    if (progs && progs[i]) {
+
+  if (Array.isArray(progs)) {
+    for (let i = 0; i < 128; i++) {
+      if (progs && progs[i]) {
+        var opt = document.createElement("option");
+        opt.value = i;
+        opt.innerText = `${i} ${progs[i]}`;
+        if (i == progNum) {
+          opt.selected = true;
+        }
+        selectElement.appendChild(opt);
+      }
+    }
+  } else if (typeof progs === "object") {
+    for (var i in progs) {
+      let opt = document.createElement("option");
+      opt.value = i;
+
       opt.innerText = `${i} ${progs[i]}`;
-    } else {
-      opt.innerText = `${i}`;
+
+      if (i == progNum) {
+        opt.selected = true;
+      }
+      selectElement.appendChild(opt);
     }
-    if (i == progNum) {
-      opt.selected = true;
-    }
-    selectElement.appendChild(opt);
   }
 }
 
