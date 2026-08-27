@@ -497,6 +497,7 @@ function handleMidiFile(file) {
     window.fileNodeMap[file.name].node = node;
     window.fileNodeMap[file.name].midi = midi;
     window.fileNodeMap[file.name].tracks = tracks;
+    window.fileNodeMap[file.name].downloadName = file.name;
   });
 }
 
@@ -590,8 +591,18 @@ function createFileNode(file, tracks) {
   root.classList.add("song");
   root.dataset.fileName = file.name;
 
-  var title = document.createElement("span");
-  title.innerText = file.name;
+  var nameChangeBox = document.createElement("span");
+  var nameChangeLabel = document.createElement("label");
+  nameChangeLabel.innerText = "File name: ";
+
+  var nameChangeInput = document.createElement("input");
+  nameChangeInput.type = "text";
+  nameChangeInput.value = file.name;
+
+  let nameChangeCb = () => { window.fileNodeMap[file.name].downloadName = nameChangeInput.value; };
+  nameChangeInput.addEventListener("change", nameChangeCb);
+  nameChangeLabel.appendChild(nameChangeInput);
+  nameChangeBox.appendChild(nameChangeLabel);
 
   var trackList = document.createElement("ul");
   [...tracks].forEach((item, i) => {
@@ -638,11 +649,13 @@ function createFileNode(file, tracks) {
 
   var saveButton = document.createElement("button");
   saveButton.innerText = "Save";
+  saveButton.id = "btn-save";
   saveButton.addEventListener("click", function() { downloadMidiFile(file.name); });
 
-  root.appendChild(title);
   root.appendChild(document.createElement("br"));
   root.appendChild(saveButton);
+  root.appendChild(nameChangeBox);
+  root.appendChild(document.createElement("br"));
   root.appendChild(trackList);
 
   return root;
@@ -818,12 +831,20 @@ function downloadMidiFile(name) {
 
   console.log("download file", info);
 
+  let downloadName = window.fileNodeMap[name].downloadName;
+  if (!downloadName) {
+    downloadName = name;
+  }
+  if (!downloadName.endsWith(".mid") && !downloadName.endsWith(".midi")) {
+    downloadName += ".mid";
+  }
+
   const midiOutData = Buffer.from(midiFile.writeMidi(newMidi));
   const link = document.createElement("a");
   const blob = new Blob([midiOutData], {type: "audio/midi"});
   const url = URL.createObjectURL(blob);
   link.setAttribute("href", url);
-  link.setAttribute("download", name);
+  link.setAttribute("download", downloadName);
   link.click();
 
   window.fileNodeMap[name].midi = newMidi;

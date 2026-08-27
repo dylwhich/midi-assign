@@ -13,3 +13,7 @@
   background-color: white;
   padding: 3px;
 }
+
+#btn-save {
+  margin-right: .5em;
+}
