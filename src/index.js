@@ -495,23 +495,90 @@ function getTracks(file) {
         let bankFineIdx = -1;
         let instIdx = -1;
         let noteCh = -1;
+        let percOverrideIdxs = [-1, -1, -1, -1];
+        let percOverrideStack = [];
+
+        let gmOnOffIdx = -1;
+        let masterVolIdx = -1;
+        let reverbProfileIdx = -1;
+        let reverbIdx = -1;
+        let attackIdx = -1;
+        let decayIdx = -1;
+        let sustainIdx = -1;
+        let releaseIdx = -1;
+        let channelVolIdx = -1;
+
         for (let evtIdx = 0; evtIdx < track.length; evtIdx++) {
           const event = track[evtIdx];
-          if (event.type === "trackName") {
+          if (event.type === "sysEx") {
+            // master volume
+            // gm on/off
+          } else if (event.type === "trackName") {
             trackInfo.name = event.text;
             nameIdx = evtIdx;
           } else if (event.type === "programChange") {
             trackInfo.program = event.programNumber;
             progIdx = evtIdx;
             noteCh = event.channel;
+          } else if (event.type === "controller" && event.controllerType == 7) {
+            // Channel Volume (coarse)
+            trackInfo.channelVolume = event.value;
+            channelVolIdx = evtIdx;
+          } else if (event.type === "controller" && event.controllerType == 91) {
+            trackInfo.reverb = event.value;
+            reverbIdx = evtIdx;
+          } else if (event.type === "controller" && event.controllerType == 73) {
+            // Attack
+            trackInfo.attack = event.value;
+            attackIdx = evtIdx;
+          } else if (event.type === "controller" && event.controllerType == 75) {
+            // Decay
+            trackInfo.decay = event.value;
+            decayIdx = evtIdx;
+          } else if (event.type === "controller" && event.controllerType == 76) {
+            // Sustain
+            trackInfo.sustain = event.value;
+            sustainIdx = evtIdx;
+          } else if (event.type === "controller" && event.controllerType == 72) {
+            // Release
+            trackInfo.release = event.value;
+            releaseIdx = evtIdx;
           } else if (event.type === "controller" && event.controllerType == 0) {
+            // Bank (Coarse)
             trackInfo.bankCoarse = event.value;
             bankCoarseIdx = evtIdx;
             noteCh = event.channel;
           } else if (event.type === "controller" && event.controllerType == 32) {
+            // Bank (Fine)
             trackInfo.bankFine = event.value;
             bankFineIdx = evtIdx;
             noteCh = event.channel;
+          } else if (event.type === "controller" && event.controllerType == 98) {
+            // NRPN# (coarse)
+            if (event.value === 0) {
+              percOverrideStack.push({ event: event, index: evtIdx });
+            }
+          } else if (event.type === "controller" && event.controllerType == 99) {
+            // NRPN# (fine)
+            if (percOverrideStack.length == 1 && event.value === 10) {
+              percOverrideStack.push({ event: event, index: evtIdx });
+            } else {
+              percOverrideStack = [];
+            }
+          } else if (event.type === "controller" && event.controllerType == 6) {
+            // Data Entry (coarse)
+            if (percOverrideStack.length == 2 && event.value === 0) {
+              percOverrideStack.push({ event: event, index: evtIdx });
+            } else {
+              percOverrideStack = [];
+            }
+          } else if (event.type === "controller" && event.controllerType == 38) {
+            // Data Entry (fine)
+            if (percOverrideStack.length == 3) {
+              percOverrideStack.push({ event: event, index: evtIdx });
+            } else {
+              percOverrideStack = [];
+            }
           } else if (event.type == "instrumentName") {
             trackInfo.instName = event.value;
             instIdx = evtIdx;
@@ -521,7 +588,14 @@ function getTracks(file) {
             break;
           }
         }
-        trackInfo.indexes = {name: nameIdx, prog: progIdx, bankCoarse: bankCoarseIdx, bankFine: bankFineIdx, inst: instIdx };
+
+        if (percOverrideStack.length === 4) {
+          percOverrideIdxs[0] = percOverrideStack[0].index;
+          percOverrideIdxs[1] = percOverrideStack[1].index;
+          percOverrideIdxs[2] = percOverrideStack[2].index;
+          percOverrideIdxs[3] = percOverrideStack[3].index;
+        }
+        trackInfo.indexes = {name: nameIdx, prog: progIdx, bankCoarse: bankCoarseIdx, bankFine: bankFineIdx, inst: instIdx, percOverrideIdxs, attack: attackIdx, decay: decayIdx, sustain: sustainIdx, release: releaseIdx, channelVol: channelVolIdx, masterVol: masterVolIdx, gmOnOff: gmOnOffIdx, reverb: reverbIdx};
         trackInfo.noteCh = noteCh;
         trackInfos.push(trackInfo);
     }
@@ -537,6 +611,20 @@ function downloadAllMidiFiles() {
 }
 
 function incrementIndexes(spliceIndex, indexes, which) {
+  if (which != "gmOnOff" && indexes.gmOnOff >= spliceIndex)
+  {
+    indexes.gmOnOff++;
+  }
+  if (which != "masterVol" && indexes.masterVol >= spliceIndex) {
+    indexes.masterVol++;
+  }
+  if (which != "percOverrideIdxs" && indexes.percOverrideIdxs && indexes.percOverrideIdxs.length === 4) {
+    for (var n in indexes.percOverrideIdxs) {
+      if (indexes.percOverrideIdxs[n] >= spliceIndex) {
+        indexes.percOverrideIdxs[n].index++;
+      }
+    }
+  }
   if (which != "bankCoarse" && indexes.bankCoarse >= spliceIndex) {
     indexes.bankCoarse++;
   }
@@ -552,6 +640,47 @@ function incrementIndexes(spliceIndex, indexes, which) {
   if (which != "instIdx" && indexes.instIdx >= spliceIndex) {
     indexes.instIdx++;
   }
+  if (which != "reverbProfile" && indexes.reverbProfile >= spliceIndex) {
+    indexes.reverbProfile++;
+  }
+  if (which != "reverb" && indexes.reverb >= spliceIndex) {
+    indexes.reverb++;
+  }
+  if (which != "channelVol" && indexes.channelVol >= spliceIndex) {
+    indexes.channelVol++;
+  }
+  if (which != "attack" && indexes.attack >= spliceIndex) {
+    indexes.attack++;
+  }
+  if (which != "decay" && indexes.decay >= spliceIndex) {
+    indexes.attack++;
+  }
+  if (which != "sustain" && indexes.sustain >= spliceIndex) {
+    indexes.sustain++;
+  }
+  if (which != "release" && indexes.release >= spliceIndex) {
+    indexes.release++;
+  }
+}
+
+// new way to handle everything:
+// - just keep settings overrides, don't bother finding indexes or anything
+// - have a function that reads a midi file and returns override values
+// - modify those directly, then when we want to output the file, pass both the file and overrides
+// and modify the file on the fly just before download
+// We kind of do it like that now, but using index info. Instead do that all at once basically
+
+// settings structure
+// - global: { gm: true/false }
+// - tracks: [
+//   - { bank: n, program: n, trackName: "...", instrumentName: "...", channel: n}
+//   ]
+// - channels: [
+//   - { percussion: true/false }
+//   ]
+
+function applySettingsToMidiFile(midiFile, settings) {
+
 }
 
 function downloadMidiFile(name) {
@@ -567,10 +696,29 @@ function downloadMidiFile(name) {
       console.log(`File ${name} Track ${i} was changed to ${trackInfo.newBank}, ${trackInfo.newProg}, Ch ${trackInfo.newChannel}`);
 
       let insertIndex = 0;
-//      for (let evtIdx = 0; evtIdx < newMidi.tracks[i].length; evtIdx++) {
-//        if (event.meta
-//      }
       let noteCh = trackInfo.newChannel || trackInfo.noteCh;
+
+      if (trackInfo.newGmOnOff !== undefined) {
+        if (trackInfo.indexes.gmOnOff != -1) {
+          track[trackInfo.indexes.gmOnOff].value = null; // TODO
+        } else {
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "sysEx", value: []});
+          incrementIndexes(insertIndex, trackInfo.indexes, "gmOnOff");
+          trackInfo.indexes.gmOnOff = insertIndex;
+          insertIndex++;
+        }
+      }
+
+      if (trackInfo.newMasterVol !== undefined) {
+        if (trackInfo.indexes.masterVol != -1) {
+          track[trackInfo.indexes.masterVol].value = null; // TODO
+        } else {
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "sysEx", value: []});
+          incrementIndexes(insertIndex, trackInfo.indexes, "masterVol");
+          trackInfo.indexes.masterVol = insertIndex;
+          insertIndex++;
+        }
+      }
 
       if (trackInfo.newBank !== undefined) {
         if (trackInfo.indexes.bankCoarse != -1) {
@@ -607,6 +755,77 @@ function downloadMidiFile(name) {
           incrementIndexes(insertIndex, trackInfo.indexes, "prog");
           trackInfo.indexes.prog = insertIndex;
           console.log("new prog", track[insertIndex]);
+          insertIndex++;
+        }
+      }
+
+      if (trackInfo.newReverbProfile !== undefined) {
+        if (trackInfo.indexes.reverbProfile != -1) {
+
+        } else {
+
+        }
+      }
+
+      if (trackInfo.newReverb !== undefined) {
+        if (trackInfo.indexes.reverb != -1) {
+          track[trackInfo.indexes.reverb].value = (trackInfo.newReverb & 0x7F);
+        } else {
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, controllerType: 91, type: "controller", value: trackInfo.newReverb});
+          incrementIndexes(insertIndex, trackInfo.indexes, "reverb");
+          trackInfo.indexes.reverb = insertIndex;
+          insertIndex++;
+        }
+      }
+
+      if (trackInfo.newChannelVol !== undefined) {
+        if (trackInfo.indexes.channelVol != -1) {
+          track[trackInfo.indexes.channelVol].value = (trackInfo.newChannelVol & 0x7F);
+        } else {
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "controller", controllerType: 7, value: (trackInfo.new & 0x7F)});
+          incrementIndexes(insertIndex, trackInfo.indexes, "channelVol");
+          trackInfo.indexes.channelVol = insertIndex;
+          insertIndex++;
+        }
+      }
+
+      if (trackInfo.newAttack !== undefined) {
+        if (trackInfo.indexes.attack != -1) {
+          track[trackInfo.indexes.attack].value = (trackInfo.newAttack & 0x7F);
+        } else {
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "controller", controllerType: 74, value: (trackInfo.newAttack & 0x7F)});
+          incrementIndexes(insertIndex, trackInfo.indexes, "attack");
+          trackInfo.indexes.attack = insertIndex;
+          insertIndex++;
+        }
+      }
+      if (trackInfo.newDecay !== undefined) {
+        if (trackInfo.indexes.decay != -1) {
+          track[trackInfo.indexes.decay].value = (trackInfo.newDecay & 0x7F);
+        } else {
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "controller", controllerType: 75, value: (trackInfo.newDecay & 0x7F)});
+          incrementIndexes(insertIndex, trackInfo.indexes, "decay");
+          trackInfo.indexes.decay = insertIndex;
+          insertIndex++;
+        }
+      }
+      if (trackInfo.newSustain !== undefined) {
+        if (trackInfo.indexes.sustain != -1) {
+          track[trackInfo.indexes.sustain].value = (trackInfo.newSustain & 0x7F);
+        } else {
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "controller", controllerType: 76, value: (trackInfo.newSustain & 0x7F)});
+          incrementIndexes(insertIndex, trackInfo.indexes, "sustain");
+          trackInfo.indexes.sustain = insertIndex;
+          insertIndex++;
+        }
+      }
+      if (trackInfo.newRelease !== undefined) {
+        if (trackInfo.indexes.release != -1) {
+          track[trackInfo.indexes.release].value = (trackInfo.newRelease & 0x7F);
+        } else {
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "controller", controllerType: 72, value: (trackInfo.newRelease & 0x7F)});
+          incrementIndexes(insertIndex, trackInfo.indexes, "release");
+          trackInfo.indexes.release = insertIndex;
           insertIndex++;
         }
       }
