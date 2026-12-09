@@ -262,26 +262,50 @@ function uploadHandler() {
   });
 }
 
+function getDefaultChannelSettings() {
+  var settings = [];
+  for (var n = 0; n < 16; n++) {
+    settings.push({percussion: (n === 9) ? true : false});
+  }
+  return settings;
+}
+
 function handleMidiFile(file) {
   const filesContainer = document.getElementById("files-container");
 
   getTracks(file).then(function(res) {
     let midi = res[0];
     let tracks = res[1];
-
-    let node = createFileNode(file, tracks);
-    if (window.fileNodeMap[file.name]) {
-      // Replace existing node if one exists
-      filesContainer.replaceChild(node, window.fileNodeMap[file.name].node);
-    } else {
-      filesContainer.appendChild(node);
-      window.fileNodeMap[file.name] = {};
+    let isNew = false;
+    if (!window.fileNodeMap[file.name]) {
+      isNew = true;
+      window.fileNodeMap[file.name] = {
+        node: null,
+        midi: midi,
+        tracks: tracks,
+        downloadName: file.name,
+        channelSettings: getDefaultChannelSettings(),
+      };
     }
 
-    window.fileNodeMap[file.name].node = node;
-    window.fileNodeMap[file.name].midi = midi;
-    window.fileNodeMap[file.name].tracks = tracks;
-    window.fileNodeMap[file.name].downloadName = file.name;
+    let node = createFileNode(file, tracks);
+    if (isNew) {
+      filesContainer.appendChild(node);
+      window.fileNodeMap[file.name].node = node;
+    } else {
+      // Replace existing node if one exists
+      filesContainer.replaceChild(node, window.fileNodeMap[file.name].node);
+      window.fileNodeMap[file.name].node = node;
+      window.fileNodeMap[file.name].midi = midi;
+      window.fileNodeMap[file.name].tracks = tracks;
+      window.fileNodeMap[file.name].downloadName = file.name;
+    }
+
+    /*for (var track in tracks) {
+      if (track.indexes.percOverrideIdxs.length == 4 && track.indexes.percOverrideIdxs[3] != -1) {
+        // ???
+      }
+    }*/
   });
 }
 
@@ -361,8 +385,16 @@ function createInstrumentSelectNode(curBank, curProg, cb) {
   return container;
 }
 
-function createChannelSelectNode(curChannel, cb) {
-  var root = document.createElement("select");
+function createChannelSelectNode(curChannel, channelSettings, cb) {
+  var root = document.createElement("span");
+  var percBox = document.createElement("input");
+  percBox.type = "checkbox";
+  percBox.value = "percussion";
+  percBox.checked = channelSettings[curChannel].percussion;
+  percBox.classList.add("perc-select");
+  percBox.title = "Override Percussion";
+
+  var select = document.createElement("select");
   for (let i = 0; i < 16; i++) {
     var item = document.createElement("option");
     if (i == 9) {
@@ -374,11 +406,15 @@ function createChannelSelectNode(curChannel, cb) {
     if (i == curChannel) {
       item.selected = true;
     }
-    root.appendChild(item);
+    select.appendChild(item);
   }
-  root.classList.add("channel");
+  select.classList.add("channel");
 
-  root.addEventListener("change", function() { cb(parseInt(this.value)); });
+  select.addEventListener("change", function() { cb(parseInt(this.value, this.nextSibling.checked ? true : false)); });
+  percBox.addEventListener("change", function() { cb(parseInt(this.previousSibling.value, this.checked ? true : false)); });
+
+  root.appendChild(select);
+  root.appendChild(percBox);
 
   return root;
 }
@@ -413,7 +449,10 @@ function createFileNode(file, tracks) {
 
     if (item.noteCh != -1) {
       let curCh = item.newChannel || item.noteCh;
-      itemContainer.appendChild(createChannelSelectNode(curCh, function(ch) { item.newChannel = ch; }));
+      itemContainer.appendChild(createChannelSelectNode(curCh, window.fileNodeMap[file.name].channelSettings,
+        function(ch, isPerc) {
+        item.newChannel = ch;
+      }));
     }
 
     if (item.instName) {
