@@ -1,5 +1,11 @@
 const midiFile = require('midi-file');
 
+// TODO list:
+// - Percussion checkbox (adds several things)
+// - Saved settings by song name or manual
+// - Restore original settings
+// - ADSR parameters, etc. (stretch)
+
 const banks = [
   "General MIDI",
   "MAGFest",
@@ -270,42 +276,60 @@ function getDefaultChannelSettings() {
   return settings;
 }
 
+function arrayStartsWith(arr, check) {
+  if (arr.length < check.length) {
+    return false;
+  }
+
+  for (let n = 0; n < check.length; n++) {
+    if (arr[n] != check[n]) {
+      return false;
+    }
+  }
+
+  return true;
+}
+
 function handleMidiFile(file) {
   const filesContainer = document.getElementById("files-container");
 
   getTracks(file).then(function(res) {
     let midi = res[0];
     let tracks = res[1];
+    let extras = res[2];
     let isNew = false;
+    let nodeInfo = null;
+
     if (!window.fileNodeMap[file.name]) {
       isNew = true;
-      window.fileNodeMap[file.name] = {
+      nodeInfo = {
         node: null,
         midi: midi,
         tracks: tracks,
         downloadName: file.name,
         channelSettings: getDefaultChannelSettings(),
+        masterVolTrack: extras.masterVolTrack || -1,
+        gmOnOffTrack: extras.gmOnOffTrack || -1,
       };
+      window.fileNodeMap[file.name] = nodeInfo;
+    } else {
+      nodeInfo = window.fileNodeMap[file.name];
     }
 
-    let node = createFileNode(file, tracks);
-    if (isNew) {
+    let node = createFileNode(file, tracks, nodeInfo);
+    if (isNew || !nodeInfo.node) {
       filesContainer.appendChild(node);
-      window.fileNodeMap[file.name].node = node;
+      nodeInfo.node = node;
     } else {
       // Replace existing node if one exists
-      filesContainer.replaceChild(node, window.fileNodeMap[file.name].node);
-      window.fileNodeMap[file.name].node = node;
-      window.fileNodeMap[file.name].midi = midi;
-      window.fileNodeMap[file.name].tracks = tracks;
-      window.fileNodeMap[file.name].downloadName = file.name;
+      filesContainer.replaceChild(node, nodeInfo.node);
+      nodeInfo.node = node;
+      nodeInfo.midi = midi;
+      nodeInfo.tracks = tracks;
+      nodeInfo.downloadName = file.name;
+      nodeInfo.masterVolTrack = extras.masterVolTrack || -1;
+      nodeInfo.gmOnOffTrack = extras.gmOnOffTrack || -1;
     }
-
-    /*for (var track in tracks) {
-      if (track.indexes.percOverrideIdxs.length == 4 && track.indexes.percOverrideIdxs[3] != -1) {
-        // ???
-      }
-    }*/
   });
 }
 
@@ -385,8 +409,7 @@ function createInstrumentSelectNode(curBank, curProg, cb) {
   return container;
 }
 
-function createChannelSelectNode(curChannel, channelSettings, cb) {
-  var root = document.createElement("span");
+function createChannelAndPercSelects(curChannel, channelSettings, cb) {
   var percBox = document.createElement("input");
   percBox.type = "checkbox";
   percBox.value = "percussion";
@@ -410,16 +433,102 @@ function createChannelSelectNode(curChannel, channelSettings, cb) {
   }
   select.classList.add("channel");
 
-  select.addEventListener("change", function() { cb(parseInt(this.value, this.nextSibling.checked ? true : false)); });
-  percBox.addEventListener("change", function() { cb(parseInt(this.previousSibling.value, this.checked ? true : false)); });
+  select.addEventListener("change", function() { cb(parseInt(select.value), !!percBox.checked); });
+  percBox.addEventListener("change", function() { cb(parseInt(select.value), !!percBox.checked); });
 
-  root.appendChild(select);
-  root.appendChild(percBox);
+  return { channel: select, percussion: percBox };
+}
+
+function createMidiControlNode(channel, defaultVal, coarseVal, fineVal, key, type, options, cb) {
+  let useCoarse = (options && options.useCoarse !== undefined) ? options.useCoarse : true;
+  let useFine = (options && options.useFine !== undefined) ? options.useFine : true;
+  let boolOpts = options?.boolOpts || ["False", "True"];
+  let root = document.createElement("span");
+  // hey we're gonna create both the button and the input, crazy times
+  // this will make everything so much simpler idk why i didn't do it before...
+
+  let value = 0;
+  if (coarseVal !== undefined || fineVal !== undefined) {
+    if (coarseVal) {
+      value |= ((coarseVal & 0x7F) << 7);
+    }
+    if (fineVal) {
+      value |= (fineVal & 0x7F);
+    }
+  } else if (defaultVal !== undefined) {
+    value = defaultVal;
+  }
+
+  let inputContainer = document.createElement("span");
+  let input = null;
+  if (type == "boolean") {
+    input = document.createElement("select");
+    let trueOpt = document.createElement("option");
+    trueOpt.value = 127;
+    trueOpt.innerText = boolOpts[1];
+    trueOpt.selected = (channel == -1) ? !!defaultVal : !!value;
+    let falseOpt = document.createElement("option");
+    falseOpt.value = 0;
+    falseOpt.innerText = boolOpts[0];
+    falseOpt.selected = (channel == -1) ? !defaultVal : !!value;
+    input.appendChild(trueOpt);
+    input.appendChild(falseOpt);
+  } else {
+    input = document.createElement("input");
+    input.type = "number";
+    input.min = 0;
+    input.value = (channel == -1) ? (defaultVal || 0) : value || 0;
+    if (type == "14bit")
+    {
+      input.max = 2**14-1;
+    }
+    else
+    {
+      input.max = 127;
+    }
+  }
+
+  input.onchange = function() {
+    if (input.value > input.max) {
+      input.value = input.max;
+    } else if (input.value < 0) {
+      input.value = 0;
+    }
+
+    cb(key, channel, input.value);
+  };
+  inputContainer.append(input);
+
+  let addButton = document.createElement("button");
+  addButton.innerText = "+";
+  addButton.onclick = function() {
+    root.replaceChild(inputContainer, addButton);
+    input.focus();
+  };
+
+  if (channel == -1) {
+    // we have a value, add the inputs already
+    root.appendChild(inputContainer);
+  }
+  else
+  {
+    root.appendChild(addButton);
+  }
 
   return root;
 }
 
-function createFileNode(file, tracks) {
+function createControlCell(channel, node) {
+  let cell = document.createElement("td");
+  if (channel != -1) {
+    cell.appendChild(node);
+  } else {
+    cell.classList.add("empty-cell");
+  }
+  return cell;
+}
+
+function createFileNode(file, tracks, info) {
   var root = document.createElement("div");
   root.classList.add("song");
   root.dataset.fileName = file.name;
@@ -437,51 +546,170 @@ function createFileNode(file, tracks) {
   nameChangeLabel.appendChild(nameChangeInput);
   nameChangeBox.appendChild(nameChangeLabel);
 
-  var trackList = document.createElement("ul");
-  [...tracks].forEach((item, i) => {
-    var listItem = document.createElement("li");
-    var itemContainer = document.createElement("div");
-    itemContainer.classList.add("track");
+  let globalSettingTable = document.createElement("table");
 
-    var trackName = document.createElement("span");
-    trackName.innerText = `Track ${i}: ${item.name || "<Untitled Track>"}`;
-    itemContainer.appendChild(trackName);
+  let globalVolumeRow = document.createElement("tr");
+  let globalVolumeHead = document.createElement("th");
+  globalVolumeHead.innerText = "Master Volume";
+  globalVolumeRow.appendChild(globalVolumeHead);
+  globalVolumeRow.appendChild(createMidiControlNode(255, 2**14-1, (info.globalVolume >> 7) & 0x7F, info.globalVolume & 0x7F, "globalVolume", "14bit", null,
+    function(ch, k, v) {
+      info.newGlobalVolume = v;
+    }
+  ));
+  globalSettingTable.appendChild(globalVolumeRow);
+
+  let gmOnRow = document.createElement("tr");
+  let gmOnHead = document.createElement("th");
+  gmOnHead.innerText = "General MIDI";
+  gmOnRow.appendChild(gmOnHead);
+  let gmOnCheckbox = document.createElement("input");
+  gmOnCheckbox.type = "checkbox";
+  gmOnCheckbox.value = "gm-on";
+  gmOnCheckbox.addEventListener("change", function() {
+    info.newGmOnOff = gmOnCheckbox.value;
+  });
+  gmOnRow.appendChild(gmOnCheckbox);
+  globalSettingTable.appendChild(gmOnRow);
+
+
+  let headerLabels = ["Track#", "Name", "Instrument", "Channel", "Percussion", "Volume", "Bank", "Program", "Attack", "Decay", "Sustain", "Release", "Reverb"];
+
+  let trackTable = document.createElement("table");
+  let tableHead = document.createElement("thead");
+  let headerRow = document.createElement("tr");
+  for (var label in headerLabels) {
+    let labelCell = document.createElement("th");
+    labelCell.innerText = headerLabels[label];
+    headerRow.appendChild(labelCell);
+  }
+  tableHead.appendChild(headerRow);
+  trackTable.appendChild(tableHead);
+
+  let tableBody = document.createElement("tbody");
+
+  [...tracks].forEach((item, i) => {
+    var trackRow = document.createElement("tr");
+
+    var trackNumCell = document.createElement("td");
+    trackNumCell.innerText = `Track ${i}`;
+    trackRow.appendChild(trackNumCell);
+
+    var trackNameCell = document.createElement("td");
+    trackNameCell.innerText = item.name || "<Untitled Track>";
+    trackRow.appendChild(trackNameCell);
+
+    var instrumentNameCell = document.createElement("td");
+    if (item.instName) {
+      instrumentNameCell.innerText = item.instName;
+    } else {
+      instrumentNameCell.classList.add("empty-cell");
+    }
+    trackRow.appendChild(instrumentNameCell);
 
     if (item.noteCh != -1) {
       let curCh = item.newChannel || item.noteCh;
-      itemContainer.appendChild(createChannelSelectNode(curCh, window.fileNodeMap[file.name].channelSettings,
+
+      var trackChannelCell = document.createElement("td");
+      let { channel, percussion } = createChannelAndPercSelects(curCh, info.channelSettings,
         function(ch, isPerc) {
         item.newChannel = ch;
-      }));
+      });
+      trackChannelCell.appendChild(channel);
+
+      var trackPercCell = document.createElement("td");
+      trackPercCell.appendChild(percussion);
+
+      trackRow.appendChild(trackChannelCell);
+      trackRow.appendChild(trackPercCell);
+    } else {
+      var channelAndPercCell = document.createElement("td");
+      channelAndPercCell.colSpan = 2;
+      channelAndPercCell.classList.add("empty-cell");
+      trackRow.appendChild(channelAndPercCell);
     }
 
-    if (item.instName) {
-      var instName = document.createElement("span");
-      instName.innerText = `${item.instName}`;
-      itemContainer.appendChild(instName);
-    }
+    trackRow.appendChild(createControlCell(item.noteCh,
+      createMidiControlNode(
+        item.noteCh || -1, 127, null, item.channelVolume, "release", "7bit", null,
+        function(k, ch, v) {
+          item.newChannelVolume = v;
+      })
+    ));
 
     if (item.program !== undefined || item.bankCoarse !== undefined || item.bankFine !== undefined) {
-      itemContainer.appendChild(
-        createInstrumentSelectNode(
-          (item.bankCoarse || 0) << 7 | (item.bankFine || 0),
-          item.program || 0,
-          function(bank, prog) {
-            let info = window.fileNodeMap[file.name];
-            info.tracks[i].newBank = parseInt(bank);
-            info.tracks[i].newProg = parseInt(prog);
-          }
-      ));
+      let { bankSelect, progSelect } = createInstrumentSelects(
+        (item.bankCoarse || 0) << 7 | (item.bankFine || 0),
+        item.program || 0,
+        function(bank, prog) {
+          let info = window.fileNodeMap[file.name];
+          info.tracks[i].newBank = parseInt(bank);
+          info.tracks[i].newProg = parseInt(prog);
+        }
+      );
+
+      let bankSelectCell = document.createElement("td");
+      let progSelectCell = document.createElement("td");
+
+      bankSelectCell.appendChild(bankSelect);
+      progSelectCell.appendChild(progSelect);
+
+      trackRow.appendChild(bankSelectCell);
+      trackRow.appendChild(progSelectCell);
     } else if (item.noteCh != -1) {
-      listItem.classList.add("not-set");
+      let addNewCell = document.createElement("td");
+      addNewCell.colSpan = 2;
+
       let addNewButton = document.createElement("button");
       addNewButton.innerText = "+";
       addNewButton.addEventListener("click", () => { handleAddSettingButton(addNewButton, file.name, i); });
-      itemContainer.appendChild(addNewButton);
+
+      addNewCell.appendChild(addNewButton);
+      trackRow.appendChild(addNewCell);
     }
-    listItem.appendChild(itemContainer);
-    trackList.appendChild(listItem);
+
+    trackRow.appendChild(createControlCell(item.noteCh,
+      createMidiControlNode(
+        item.noteCh || -1, 0, null, item.attack, "attack", "7bit", null,
+        function(k, ch, v) {
+          item.newAttack = v;
+      })
+    ));
+    trackRow.appendChild(createControlCell(item.noteCh,
+      createMidiControlNode(
+        item.noteCh || -1, 0, null, item.decay, "decay", "7bit", null,
+        function(k, ch, v) {
+          item.newDecay = v;
+      })
+    ));
+    trackRow.appendChild(createControlCell(item.noteCh,
+      createMidiControlNode(
+        item.noteCh || -1, 127, null, item.sustain, "sustain", "7bit", null,
+        function(k, ch, v) {
+          item.newSustain = v;
+      })
+    ));
+    trackRow.appendChild(createControlCell(item.noteCh,
+      createMidiControlNode(
+        item.noteCh || -1, 0, null, item.release, "release", "7bit", null,
+        function(k, ch, v) {
+          item.newRelease = v;
+      })
+    ));
+
+    trackRow.appendChild(createControlCell(item.noteCh,
+      createMidiControlNode(
+        item.noteCh || -1, 96, null, item.reverb, "reverb", "7bit", null,
+        function(k, ch, v) {
+          item.newReverb = v;
+        }
+      )
+    ));
+
+    tableBody.appendChild(trackRow);
   });
+
+  trackTable.appendChild(tableBody);
 
   var saveButton = document.createElement("button");
   saveButton.innerText = "Save";
@@ -492,7 +720,9 @@ function createFileNode(file, tracks) {
   root.appendChild(saveButton);
   root.appendChild(nameChangeBox);
   root.appendChild(document.createElement("br"));
-  root.appendChild(trackList);
+  root.appendChild(globalSettingTable);
+  root.appendChild(document.createElement("br"));
+  root.appendChild(trackTable);
 
   return root;
 }
@@ -510,6 +740,42 @@ function handleAddSettingButton(addNewButton, name, trackNum) {
   node.newProg = 0;
 }
 
+function createInstrumentSelects(curBank, curProg, cb) {
+  var bankSelect = document.createElement("select");
+  var progSelect = document.createElement("select");
+
+  bankSelect.classList.add("bank");
+  progSelect.classList.add("program");
+
+  for (let i = 0; i < banks.length; i++) {
+    var opt = document.createElement("option");
+    opt.value = i;
+    opt.innerText = `${i} ${banks[i]}`;
+    if (i == curBank) {
+      opt.selected = true;
+    }
+    bankSelect.appendChild(opt);
+  }
+
+  if (curBank && curBank >= banks.length) {
+    var opt = document.createElement("option");
+    opt.value = curBank;
+    opt.innerText = `${curBank}`;
+    opt.selected = true;
+    bankSelect.appendChild(opt);
+  }
+
+  bankSelect.dataset.programSelect = progSelect;
+
+  let progs = curBank ? programs[curBank] : programs[0];
+  setupProgramSelect(curBank, curProg, progSelect)
+
+  bankSelect.addEventListener("change", function() { setupProgramSelect(this.value, this.nextElementSibling.value, this.nextElementSibling); cb(this.value, this.nextElementSibling.value); });
+  progSelect.addEventListener("change", function() { cb(this.previousElementSibling.value, this.value); });
+
+  return { bankSelect, progSelect };
+}
+
 function getTracks(file) {
   console.log("file", file);
   return file.arrayBuffer().then(function(arrayBuffer) {
@@ -518,6 +784,7 @@ function getTracks(file) {
     console.log(file.name, midi.tracks);
 
     let trackInfos = [];
+    let extras = {};
 
     for (let trackIdx = 0; trackIdx < midi.tracks.length; trackIdx++) {
         let track = midi.tracks[trackIdx];
@@ -527,6 +794,13 @@ function getTracks(file) {
         // - trackName
         // - programChange
         // - bank select (controller, controllerType: 32
+        // should generalize this, like so:
+        // {
+        //   indices: [...] (for coarse/fine)
+        //   label: ... (trackName/pgmChange/bankSelect/)
+        //   values: [...]
+        //   channel: ...
+        // }
         let trackInfo = {};
         let nameIdx = -1;
         let progIdx = -1;
@@ -550,8 +824,18 @@ function getTracks(file) {
         for (let evtIdx = 0; evtIdx < track.length; evtIdx++) {
           const event = track[evtIdx];
           if (event.type === "sysEx") {
-            // master volume
-            // gm on/off
+            console.log("sysex: ", event.value);
+            if (arrayStartsWith, event.value, [0x7F, 0x7F, 0x04, 0x01]) {
+              // master volume
+              trackInfo.masterVol = event.value[4] << 7 | event.value[5];
+              masterVolIdx = evtIdx;
+              extras.masterVolTrack = trackIdx;
+            } else if (arrayStartsWith(event.value, [0x7E, 0x7F, 0x09])) {
+              // gm on/off
+              trackInfo.gmOnOff = !!event.value[3];
+              gmOnOffIdx = evtIdx;
+              extras.gmOnOffTrack = trackIdx;
+            }
           } else if (event.type === "trackName") {
             trackInfo.name = event.text;
             nameIdx = evtIdx;
@@ -638,7 +922,7 @@ function getTracks(file) {
         trackInfo.noteCh = noteCh;
         trackInfos.push(trackInfo);
     }
-    return [midi, trackInfos];
+    return [midi, trackInfos, extras];
   });
 }
 
@@ -737,22 +1021,25 @@ function downloadMidiFile(name) {
       let insertIndex = 0;
       let noteCh = trackInfo.newChannel || trackInfo.noteCh;
 
-      if (trackInfo.newGmOnOff !== undefined) {
+      if (info.newGmOnOff !== undefined && info.gmOnOffTrack == i) {
         if (trackInfo.indexes.gmOnOff != -1) {
-          track[trackInfo.indexes.gmOnOff].value = null; // TODO
+          let arr = track[trackInfo.indexes.gmOnOff].value;
+          arr[arr.length - 2] = info.newGmOnOff ? 1 : 0;
         } else {
-          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "sysEx", value: []});
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "sysEx", value: [0x7F, 0x7F, 0x04, 0x01, info.newGmOnOff ? 1 : 0]});
           incrementIndexes(insertIndex, trackInfo.indexes, "gmOnOff");
           trackInfo.indexes.gmOnOff = insertIndex;
           insertIndex++;
         }
       }
 
-      if (trackInfo.newMasterVol !== undefined) {
+      if (trackInfo.newMasterVol !== undefined && info.masterVolTrack == i) {
         if (trackInfo.indexes.masterVol != -1) {
-          track[trackInfo.indexes.masterVol].value = null; // TODO
+          let arr = track[trackInfo.indexes.masterVol].value;
+          arr[arr.length - 3] = (info.newMasterVol >> 7) & 0x7F;
+          arr[arr.length - 2] = (info.newMasterVol) & 0x7F;
         } else {
-          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "sysEx", value: []});
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "sysEx", value: [0x7F, 0x7F, 0x04, 0x01, (info.newMasterVol >> 7) & 0x7F, (info.newMasterVol & 0x7F)]});
           incrementIndexes(insertIndex, trackInfo.indexes, "masterVol");
           trackInfo.indexes.masterVol = insertIndex;
           insertIndex++;
