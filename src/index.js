@@ -308,8 +308,8 @@ function handleMidiFile(file) {
         tracks: tracks,
         downloadName: file.name,
         channelSettings: getDefaultChannelSettings(),
-        masterVolTrack: extras.masterVolTrack || -1,
-        gmOnOffTrack: extras.gmOnOffTrack || -1,
+        masterVolTrack: extras.masterVolTrack,
+        gmOnOffTrack: extras.gmOnOffTrack,
       };
       window.fileNodeMap[file.name] = nodeInfo;
     } else {
@@ -327,8 +327,8 @@ function handleMidiFile(file) {
       nodeInfo.midi = midi;
       nodeInfo.tracks = tracks;
       nodeInfo.downloadName = file.name;
-      nodeInfo.masterVolTrack = extras.masterVolTrack || -1;
-      nodeInfo.gmOnOffTrack = extras.gmOnOffTrack || -1;
+      nodeInfo.masterVolTrack = extras.masterVolTrack;
+      nodeInfo.gmOnOffTrack = extras.gmOnOffTrack;
     }
   });
 }
@@ -548,16 +548,17 @@ function createFileNode(file, tracks, info) {
 
   let globalSettingTable = document.createElement("table");
 
-  let globalVolumeRow = document.createElement("tr");
-  let globalVolumeHead = document.createElement("th");
-  globalVolumeHead.innerText = "Master Volume";
-  globalVolumeRow.appendChild(globalVolumeHead);
-  globalVolumeRow.appendChild(createMidiControlNode(255, 2**14-1, (info.globalVolume >> 7) & 0x7F, info.globalVolume & 0x7F, "globalVolume", "14bit", null,
+  let masterVolRow = document.createElement("tr");
+  let masterVolHead = document.createElement("th");
+  masterVolHead.innerText = "Master Volume";
+  masterVolRow.appendChild(masterVolHead);
+  let masterVolValue = (info.masterVolTrack == -1) ? 2**14-1 : tracks[info.masterVolTrack].masterVol;
+  masterVolRow.appendChild(createMidiControlNode(255, 2**14-1, (masterVolValue >> 7) & 0x7F, masterVolValue & 0x7F, "masterVol", "14bit", null,
     function(ch, k, v) {
-      info.newGlobalVolume = v;
+      info.newmasterVol = v;
     }
   ));
-  globalSettingTable.appendChild(globalVolumeRow);
+  globalSettingTable.appendChild(masterVolRow);
 
   let gmOnRow = document.createElement("tr");
   let gmOnHead = document.createElement("th");
@@ -566,8 +567,12 @@ function createFileNode(file, tracks, info) {
   let gmOnCheckbox = document.createElement("input");
   gmOnCheckbox.type = "checkbox";
   gmOnCheckbox.value = "gm-on";
+  let gmOnOffValue = (info.gmOnOffTrack == -1) ? 1 : tracks[info.gmOnOffTrack].gmOnOff;
+  console.log("gmOnOffValue = ", gmOnOffValue, " (track = ", info.gmOnOffTrack, ")");
+  gmOnCheckbox.checked = (gmOnOffValue == 1);
   gmOnCheckbox.addEventListener("change", function() {
-    info.newGmOnOff = gmOnCheckbox.value;
+    // 1 is enabled, 2 is disabled
+    info.newGmOnOff = gmOnCheckbox.checked ? 1 : 2;
   });
   gmOnRow.appendChild(gmOnCheckbox);
   globalSettingTable.appendChild(gmOnRow);
@@ -784,7 +789,10 @@ function getTracks(file) {
     console.log(file.name, midi.tracks);
 
     let trackInfos = [];
-    let extras = {};
+    let extras = {
+      masterVolTrack: -1,
+      gmOnOffTrack: -1,
+    };
 
     for (let trackIdx = 0; trackIdx < midi.tracks.length; trackIdx++) {
         let track = midi.tracks[trackIdx];
@@ -824,17 +832,28 @@ function getTracks(file) {
         for (let evtIdx = 0; evtIdx < track.length; evtIdx++) {
           const event = track[evtIdx];
           if (event.type === "sysEx") {
-            console.log("sysex: ", event.value);
-            if (arrayStartsWith, event.value, [0x7F, 0x7F, 0x04, 0x01]) {
+            console.log("sysex: ", event, event.data);
+            if (arrayStartsWith(event.data, [0x7F, 0x7F, 0x04, 0x01]) && event.data.length >= 6) {
+              console.log("matched master volume sysex");
               // master volume
-              trackInfo.masterVol = event.value[4] << 7 | event.value[5];
+              trackInfo.masterVol = event.data[4] << 7 | event.data[5];
               masterVolIdx = evtIdx;
               extras.masterVolTrack = trackIdx;
-            } else if (arrayStartsWith(event.value, [0x7E, 0x7F, 0x09])) {
+            } else if (arrayStartsWith(event.data, [0x7E, 0x7F, 0x09]) && event.data.length >= 4) {
+              console.log("matched gm on/off sysex");
               // gm on/off
-              trackInfo.gmOnOff = !!event.value[3];
-              gmOnOffIdx = evtIdx;
-              extras.gmOnOffTrack = trackIdx;
+              let gmOnOffVal = event.data[3];
+              if (gmOnOffVal == 1 || gmOnOffVal == 2 || gmOnOffVal == 0 || gmOnOffVal === 3) {
+                // 1 is enable, 2 is DISABLE, and 0 is technically incorrect but we will treat it as disable
+                // also 3 is GM2 enable and we just treat that as 'off'
+                trackInfo.gmOnOff = gmOnOffVal;
+                console.log("trackInfo.gmOnOff = ", trackInfo.gmOnOff, " (gmOnOffVal = ", gmOnOffVal, ")");
+
+                gmOnOffIdx = evtIdx;
+                extras.gmOnOffTrack = trackIdx;
+              }
+            } else {
+              console.log("unknown sysex");
             }
           } else if (event.type === "trackName") {
             trackInfo.name = event.text;
@@ -1015,7 +1034,12 @@ function downloadMidiFile(name) {
   for (let i = 0; i < newMidi.tracks.length; i++) {
     let track = newMidi.tracks[i];
     let trackInfo = info.tracks[i];
-    if (trackInfo.newProg !== undefined || trackInfo.newBank !== undefined || trackInfo.newChannel !== undefined) {
+    if (trackInfo.newProg !== undefined || trackInfo.newBank !== undefined || trackInfo.newChannel !== undefined
+        || trackInfo.newReverbProfile !== undefined || trackInfo.newReverb !== undefined
+        || trackInfo.newChannelVol !== undefined
+        || trackInfo.newAttack !== undefined || trackInfo.newDecay !== undefined || trackInfo.newSustain !== undefined || trackInfo.newRelease !== undefined
+        || (info.newGmOnOff !== undefined && info.gmOnOffTrack == i) || (info.newMasterVol !== undefined && info.masterVolTrack == i)
+    ) {
       console.log(`File ${name} Track ${i} was changed to ${trackInfo.newBank}, ${trackInfo.newProg}, Ch ${trackInfo.newChannel}`);
 
       let insertIndex = 0;
@@ -1023,25 +1047,31 @@ function downloadMidiFile(name) {
 
       if (info.newGmOnOff !== undefined && info.gmOnOffTrack == i) {
         if (trackInfo.indexes.gmOnOff != -1) {
-          let arr = track[trackInfo.indexes.gmOnOff].value;
-          arr[arr.length - 2] = info.newGmOnOff ? 1 : 0;
+          let arr = track[trackInfo.indexes.gmOnOff].data;
+          console.log("updating gmOnOff sysex", track[trackInfo.indexes.gmOnOff], arr[arr.length - 2]);
+          arr[arr.length - 2] = info.newGmOnOff;
+          console.log("updated gmOnOff sysex to", track[trackInfo.indexes.gmOnOff], arr[arr.length - 2]);
         } else {
-          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "sysEx", value: [0x7F, 0x7F, 0x04, 0x01, info.newGmOnOff ? 1 : 0]});
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "sysEx", data: [0x7E, 0x7F, 0x09, info.newGmOnOff, 0xF7]});
           incrementIndexes(insertIndex, trackInfo.indexes, "gmOnOff");
           trackInfo.indexes.gmOnOff = insertIndex;
+          console.log("new gmOnOff", track[insertIndex]);
           insertIndex++;
         }
       }
 
       if (trackInfo.newMasterVol !== undefined && info.masterVolTrack == i) {
         if (trackInfo.indexes.masterVol != -1) {
-          let arr = track[trackInfo.indexes.masterVol].value;
+          let arr = track[trackInfo.indexes.masterVol].data;
+          console.log("updating masterVol sysex", track[trackInfo.indexes.masterVol], arr[arr.length - 3], arr[arr.length - 2]);
           arr[arr.length - 3] = (info.newMasterVol >> 7) & 0x7F;
           arr[arr.length - 2] = (info.newMasterVol) & 0x7F;
+          console.log("updated masterVol sysex to", track[trackInfo.indexes.masterVol], arr[arr.length - 3], arr[arr.length - 2]);
         } else {
-          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "sysEx", value: [0x7F, 0x7F, 0x04, 0x01, (info.newMasterVol >> 7) & 0x7F, (info.newMasterVol & 0x7F)]});
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "sysEx", data: [0x7F, 0x7F, 0x04, 0x01, (info.newMasterVol >> 7) & 0x7F, (info.newMasterVol & 0x7F), 0xF7]});
           incrementIndexes(insertIndex, trackInfo.indexes, "masterVol");
           trackInfo.indexes.masterVol = insertIndex;
+          console.log("new masterVol", track[insertIndex]);
           insertIndex++;
         }
       }
