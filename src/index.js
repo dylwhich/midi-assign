@@ -974,13 +974,13 @@ function getTracks(file) {
             trackInfo.bankFine = event.value;
             bankFineIdx = evtIdx;
             noteCh = event.channel;
-          } else if (event.type === "controller" && event.controllerType == 98) {
+          } else if (event.type === "controller" && event.controllerType == 99) {
             console.log("NRPN 0");
             // NRPN# (coarse)
             if (event.value === 0) {
               percOverrideStack.push({ event: event, index: evtIdx });
             }
-          } else if (event.type === "controller" && event.controllerType == 99) {
+          } else if (event.type === "controller" && event.controllerType == 98) {
             console.log("NRPN 1");
             // NRPN# (fine)
             if (percOverrideStack.length == 1 && event.value === 10) {
@@ -1180,8 +1180,8 @@ function downloadMidiFile(name) {
           } else {
             // need to add all the new events...
             let percEvents = [
-              { deltaTime: 0, channel: noteCh, type: "controller", controllerType: 98, value: 0 },
-              { deltaTime: 0, channel: noteCh, type: "controller", controllerType: 99, value: 10 },
+              { deltaTime: 0, channel: noteCh, type: "controller", controllerType: 99, value: 0 },
+              { deltaTime: 0, channel: noteCh, type: "controller", controllerType: 98, value: 10 },
               { deltaTime: 0, channel: noteCh, type: "controller", controllerType:  6, value: 0 },
               { deltaTime: 0, channel: noteCh, type: "controller", controllerType: 38, value: percVal },
             ];
