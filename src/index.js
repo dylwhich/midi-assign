@@ -502,15 +502,22 @@ function createMidiControlNode(channel, defaultVal, coarseVal, fineVal, key, typ
   // hey we're gonna create both the button and the input, crazy times
   // this will make everything so much simpler idk why i didn't do it before...
 
+  console.log("createMidiControlNode(", channel, defaultVal, coarseVal, fineVal, key, ")");
+
+  let hasValue = (coarseVal !== undefined && coarseVal !== null) || (fineVal !== undefined && fineVal !== null);
   let value = 0;
-  if (coarseVal !== undefined || fineVal !== undefined) {
-    if (coarseVal) {
+  if (hasValue) {
+    console.log("have value...");
+    if (coarseVal !== undefined && coarseVal !== null) {
+      console.log("set from coarseVal");
       value |= ((coarseVal & 0x7F) << 7);
     }
-    if (fineVal) {
+    if (fineVal !== undefined && fineVal !== null) {
+      console.log("set from fineVal");
       value |= (fineVal & 0x7F);
     }
-  } else if (defaultVal !== undefined) {
+  } else if (defaultVal !== undefined && defaultVal !== null) {
+    console.log("set from defaultVal");
     value = defaultVal;
   }
 
@@ -544,13 +551,14 @@ function createMidiControlNode(channel, defaultVal, coarseVal, fineVal, key, typ
   }
 
   input.onchange = function() {
-    if (input.value > input.max) {
+    let val = parseInt(input.value);
+    if (val > input.max) {
       input.value = input.max;
-    } else if (input.value < 0) {
+    } else if (val < 0) {
       input.value = 0;
     }
 
-    cb(key, channel, input.value);
+    cb(key, channel, parseInt(input.value));
   };
   inputContainer.append(input);
 
@@ -559,9 +567,14 @@ function createMidiControlNode(channel, defaultVal, coarseVal, fineVal, key, typ
   addButton.onclick = function() {
     root.replaceChild(inputContainer, addButton);
     input.focus();
+    if (hasValue) {
+      cb(key, channel, parseInt(value));
+    } else {
+      cb(key, channel, defaultVal || 0);
+    }
   };
 
-  if (channel == -1) {
+  if (channel == -1 || hasValue) {
     // we have a value, add the inputs already
     root.appendChild(inputContainer);
   }
@@ -700,9 +713,9 @@ function createFileNode(file, tracks, info, deleteCb) {
 
     trackRow.appendChild(createControlCell(item.noteCh,
       createMidiControlNode(
-        item.noteCh || -1, 127, null, item.channelVolume, "release", "7bit", null,
+        item.noteCh, 127, null, item.channelVol, "channelVol", "7bit", null,
         function(k, ch, v) {
-          item.newChannelVolume = v;
+          item.newChannelVol = v;
       })
     ));
 
@@ -739,28 +752,28 @@ function createFileNode(file, tracks, info, deleteCb) {
 
     trackRow.appendChild(createControlCell(item.noteCh,
       createMidiControlNode(
-        item.noteCh || -1, 0, null, item.attack, "attack", "7bit", null,
+        item.noteCh, 0, null, item.attack, "attack", "7bit", null,
         function(k, ch, v) {
           item.newAttack = v;
       })
     ));
     trackRow.appendChild(createControlCell(item.noteCh,
       createMidiControlNode(
-        item.noteCh || -1, 0, null, item.decay, "decay", "7bit", null,
+        item.noteCh, 0, null, item.decay, "decay", "7bit", null,
         function(k, ch, v) {
           item.newDecay = v;
       })
     ));
     trackRow.appendChild(createControlCell(item.noteCh,
       createMidiControlNode(
-        item.noteCh || -1, 127, null, item.sustain, "sustain", "7bit", null,
+        item.noteCh, 127, null, item.sustain, "sustain", "7bit", null,
         function(k, ch, v) {
           item.newSustain = v;
       })
     ));
     trackRow.appendChild(createControlCell(item.noteCh,
       createMidiControlNode(
-        item.noteCh || -1, 0, null, item.release, "release", "7bit", null,
+        item.noteCh, 0, null, item.release, "release", "7bit", null,
         function(k, ch, v) {
           item.newRelease = v;
       })
@@ -768,7 +781,7 @@ function createFileNode(file, tracks, info, deleteCb) {
 
     trackRow.appendChild(createControlCell(item.noteCh,
       createMidiControlNode(
-        item.noteCh || -1, 96, null, item.reverb, "reverb", "7bit", null,
+        item.noteCh, 96, null, item.reverb, "reverb", "7bit", null,
         function(k, ch, v) {
           item.newReverb = v;
         }
@@ -930,7 +943,7 @@ function getTracks(file) {
             noteCh = event.channel;
           } else if (event.type === "controller" && event.controllerType == 7) {
             // Channel Volume (coarse)
-            trackInfo.channelVolume = event.value;
+            trackInfo.channelVol = event.value;
             channelVolIdx = evtIdx;
           } else if (event.type === "controller" && event.controllerType == 91) {
             trackInfo.reverb = event.value;
@@ -1154,7 +1167,8 @@ function downloadMidiFile(name) {
         }
       }
 
-      if (!channelSettingsApplied[noteCh]) {
+      if (noteCh != -1 && !channelSettingsApplied[noteCh]) {
+        console.log("info.channelSettings", info.channelSettings, noteCh);
         let idxs = trackInfo.indexes.percOverrideIdxs;
         let percChanged = !!info.channelSettings[noteCh].percOverride;
         if (percChanged) {
@@ -1246,7 +1260,7 @@ function downloadMidiFile(name) {
         if (trackInfo.indexes.channelVol != -1) {
           track[trackInfo.indexes.channelVol].value = (trackInfo.newChannelVol & 0x7F);
         } else {
-          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "controller", controllerType: 7, value: (trackInfo.new & 0x7F)});
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "controller", controllerType: 7, value: (trackInfo.newChannelVol & 0x7F)});
           incrementIndexes(insertIndex, trackInfo.indexes, "channelVol");
           trackInfo.indexes.channelVol = insertIndex;
           insertIndex++;
@@ -1257,7 +1271,7 @@ function downloadMidiFile(name) {
         if (trackInfo.indexes.attack != -1) {
           track[trackInfo.indexes.attack].value = (trackInfo.newAttack & 0x7F);
         } else {
-          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "controller", controllerType: 74, value: (trackInfo.newAttack & 0x7F)});
+          track.splice(insertIndex, 0, {deltaTime: 0, channel: noteCh, type: "controller", controllerType: 73, value: (trackInfo.newAttack & 0x7F)});
           incrementIndexes(insertIndex, trackInfo.indexes, "attack");
           trackInfo.indexes.attack = insertIndex;
           insertIndex++;
