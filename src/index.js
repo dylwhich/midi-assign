@@ -218,6 +218,16 @@ const programs = [[
 },
 ];
 
+function getDefaultChannelSettings() {
+  var settings = [];
+  for (var n = 0; n < 16; n++) {
+    settings.push({percussion: (n === 9) ? true : false, percOverride: false});
+  }
+  return settings;
+}
+
+const defaultChannelSettings = getDefaultChannelSettings();
+
 function init() {
   // Set up the drag-and-drop
   // Just have the entire window be the drop target
@@ -268,14 +278,6 @@ function uploadHandler() {
   });
 }
 
-function getDefaultChannelSettings() {
-  var settings = [];
-  for (var n = 0; n < 16; n++) {
-    settings.push({percussion: (n === 9) ? true : false});
-  }
-  return settings;
-}
-
 function arrayStartsWith(arr, check) {
   if (arr.length < check.length) {
     return false;
@@ -316,7 +318,23 @@ function handleMidiFile(file) {
       nodeInfo = window.fileNodeMap[file.name];
     }
 
-    let node = createFileNode(file, tracks, nodeInfo);
+    if (extras.percussionOverrides !== undefined) {
+      console.log("handling extras...");
+      for (let i in extras.percussionOverrides) {
+        nodeInfo.channelSettings[i].percussion = extras.percussionOverrides[i];
+        nodeInfo.channelSettings[i].percOverride = true;
+      }
+    } else {
+      console.log("no percussion overrides??", extras.percussionOverrides);
+    }
+    console.log("channelSettings", nodeInfo.channelSettings);
+
+    function deleteCb() {
+      filesContainer.removeChild(nodeInfo.node);
+      delete window.fileNodeMap[file.name];
+    }
+
+    let node = createFileNode(file, tracks, nodeInfo, deleteCb);
     if (isNew || !nodeInfo.node) {
       filesContainer.appendChild(node);
       nodeInfo.node = node;
@@ -416,6 +434,7 @@ function createChannelAndPercSelects(curChannel, channelSettings, cb) {
   percBox.checked = channelSettings[curChannel].percussion;
   percBox.classList.add("perc-select");
   percBox.title = "Override Percussion";
+  percBox.dataset.prev = channelSettings[curChannel].percussion;
 
   var select = document.createElement("select");
   for (let i = 0; i < 16; i++) {
@@ -432,9 +451,45 @@ function createChannelAndPercSelects(curChannel, channelSettings, cb) {
     select.appendChild(item);
   }
   select.classList.add("channel");
+  select.dataset.prevChannel = curChannel;
 
-  select.addEventListener("change", function() { cb(parseInt(select.value), !!percBox.checked); });
-  percBox.addEventListener("change", function() { cb(parseInt(select.value), !!percBox.checked); });
+  function chanCb() {
+    let newCh = parseInt(select.value);
+    let prevCh = select.dataset.prevChannel;
+    let perc = !!percBox.checked;
+
+    let percWasChanged = channelSettings[prevCh].percOverride;
+
+    if (percWasChanged) {
+      console.log("percWasChanged");
+      channelSettings[newCh].percussion = channelSettings[prevCh].percussion;
+      channelSettings[newCh].percOverride = true;
+      channelSettings[prevCh].percussion = defaultChannelSettings[prevCh].percussion;
+      channelSettings[prevCh].percOverride = false;
+    } else {
+      console.log("percNotChanged");
+      channelSettings[newCh].percussion = defaultChannelSettings[newCh].percussion;
+    }
+
+    percBox.checked = !!channelSettings[newCh].percussion;
+    select.dataset.prevChannel = newCh;
+
+    cb(newCh, perc, prevCh, !!percBox.checked);
+  };
+
+  function percCb() {
+    let ch = parseInt(select.value);
+    let prevPerc = !!percBox.dataset.prev;
+    let newPerc = !!percBox.checked;
+    channelSettings[ch].percussion = newPerc;
+    percBox.dataset.prev = newPerc;
+    channelSettings[ch].percOverride = true;
+
+    cb(ch, newPerc, ch, prevPerc);
+  }
+
+  select.addEventListener("change", chanCb);
+  percBox.addEventListener("change", percCb);
 
   return { channel: select, percussion: percBox };
 }
@@ -528,10 +583,18 @@ function createControlCell(channel, node) {
   return cell;
 }
 
-function createFileNode(file, tracks, info) {
+function createFileNode(file, tracks, info, deleteCb) {
   var root = document.createElement("div");
   root.classList.add("song");
   root.dataset.fileName = file.name;
+
+  var deleteButton = document.createElement("button");
+  deleteButton.innerText = "X";
+  deleteButton.onclick = deleteCb;
+
+  // TODO profiles
+  var saveProfileButton = document.createElement("button");
+  saveProfileButton.innerText = "Save Profile...";
 
   var nameChangeBox = document.createElement("span");
   var nameChangeLabel = document.createElement("label");
@@ -619,6 +682,7 @@ function createFileNode(file, tracks, info) {
       let { channel, percussion } = createChannelAndPercSelects(curCh, info.channelSettings,
         function(ch, isPerc) {
         item.newChannel = ch;
+        console.log("ch", ch, "isPerc", isPerc, "channelSettings", info.channelSettings);
       });
       trackChannelCell.appendChild(channel);
 
@@ -722,6 +786,7 @@ function createFileNode(file, tracks, info) {
   saveButton.addEventListener("click", function() { downloadMidiFile(file.name); });
 
   root.appendChild(document.createElement("br"));
+  root.appendChild(deleteButton);
   root.appendChild(saveButton);
   root.appendChild(nameChangeBox);
   root.appendChild(document.createElement("br"));
@@ -792,6 +857,7 @@ function getTracks(file) {
     let extras = {
       masterVolTrack: -1,
       gmOnOffTrack: -1,
+      percussionOverrides: {},
     };
 
     for (let trackIdx = 0; trackIdx < midi.tracks.length; trackIdx++) {
@@ -896,11 +962,13 @@ function getTracks(file) {
             bankFineIdx = evtIdx;
             noteCh = event.channel;
           } else if (event.type === "controller" && event.controllerType == 98) {
+            console.log("NRPN 0");
             // NRPN# (coarse)
             if (event.value === 0) {
               percOverrideStack.push({ event: event, index: evtIdx });
             }
           } else if (event.type === "controller" && event.controllerType == 99) {
+            console.log("NRPN 1");
             // NRPN# (fine)
             if (percOverrideStack.length == 1 && event.value === 10) {
               percOverrideStack.push({ event: event, index: evtIdx });
@@ -908,6 +976,7 @@ function getTracks(file) {
               percOverrideStack = [];
             }
           } else if (event.type === "controller" && event.controllerType == 6) {
+            console.log("Data 2");
             // Data Entry (coarse)
             if (percOverrideStack.length == 2 && event.value === 0) {
               percOverrideStack.push({ event: event, index: evtIdx });
@@ -915,6 +984,7 @@ function getTracks(file) {
               percOverrideStack = [];
             }
           } else if (event.type === "controller" && event.controllerType == 38) {
+            console.log("Data 3");
             // Data Entry (fine)
             if (percOverrideStack.length == 3) {
               percOverrideStack.push({ event: event, index: evtIdx });
@@ -936,6 +1006,9 @@ function getTracks(file) {
           percOverrideIdxs[1] = percOverrideStack[1].index;
           percOverrideIdxs[2] = percOverrideStack[2].index;
           percOverrideIdxs[3] = percOverrideStack[3].index;
+
+          extras.percussionOverrides[noteCh] = (percOverrideStack[2].event.value & 0x7F) << 7 | (percOverrideStack[3].event.value & 0x7F);
+          console.log("extras", extras);
         }
         trackInfo.indexes = {name: nameIdx, prog: progIdx, bankCoarse: bankCoarseIdx, bankFine: bankFineIdx, inst: instIdx, percOverrideIdxs, attack: attackIdx, decay: decayIdx, sustain: sustainIdx, release: releaseIdx, channelVol: channelVolIdx, masterVol: masterVolIdx, gmOnOff: gmOnOffIdx, reverb: reverbIdx};
         trackInfo.noteCh = noteCh;
@@ -1028,22 +1101,27 @@ function applySettingsToMidiFile(midiFile, settings) {
 function downloadMidiFile(name) {
   let info = window.fileNodeMap[name];
   let newMidi = structuredClone(window.fileNodeMap[name].midi);
+  let channelSettingsApplied = {};
+  for (let n = 0; n < 16; n++) {
+    channelSettingsApplied[n] = false;
+  }
 
   console.log(`Downloading file ${name}...`);
 
   for (let i = 0; i < newMidi.tracks.length; i++) {
     let track = newMidi.tracks[i];
     let trackInfo = info.tracks[i];
+    let noteCh = (trackInfo.newChannel !== undefined) ? trackInfo.newChannel : trackInfo.noteCh;
     if (trackInfo.newProg !== undefined || trackInfo.newBank !== undefined || trackInfo.newChannel !== undefined
         || trackInfo.newReverbProfile !== undefined || trackInfo.newReverb !== undefined
         || trackInfo.newChannelVol !== undefined
         || trackInfo.newAttack !== undefined || trackInfo.newDecay !== undefined || trackInfo.newSustain !== undefined || trackInfo.newRelease !== undefined
         || (info.newGmOnOff !== undefined && info.gmOnOffTrack == i) || (info.newMasterVol !== undefined && info.masterVolTrack == i)
+        || (!channelSettingsApplied[noteCh])
     ) {
       console.log(`File ${name} Track ${i} was changed to ${trackInfo.newBank}, ${trackInfo.newProg}, Ch ${trackInfo.newChannel}`);
 
       let insertIndex = 0;
-      let noteCh = trackInfo.newChannel || trackInfo.noteCh;
 
       if (info.newGmOnOff !== undefined && info.gmOnOffTrack == i) {
         if (trackInfo.indexes.gmOnOff != -1) {
@@ -1074,6 +1152,36 @@ function downloadMidiFile(name) {
           console.log("new masterVol", track[insertIndex]);
           insertIndex++;
         }
+      }
+
+      if (!channelSettingsApplied[noteCh]) {
+        let idxs = trackInfo.indexes.percOverrideIdxs;
+        let percChanged = !!info.channelSettings[noteCh].percOverride;
+        if (percChanged) {
+          let percVal = info.channelSettings[noteCh].percussion ? 1 : 0;
+          if (idxs.length === 4 && idxs[0] != -1 && idxs[1] != -1 && idxs[2] != -1 && idxs[3] != -1) {
+            // already have one, just edit the actual value
+            // the other ones already match since otherwise they wouldn't have ended up in the indexes list
+            track[idxs[3]].value = percVal;
+          } else {
+            // need to add all the new events...
+            let percEvents = [
+              { deltaTime: 0, channel: noteCh, type: "controller", controllerType: 98, value: 0 },
+              { deltaTime: 0, channel: noteCh, type: "controller", controllerType: 99, value: 10 },
+              { deltaTime: 0, channel: noteCh, type: "controller", controllerType:  6, value: 0 },
+              { deltaTime: 0, channel: noteCh, type: "controller", controllerType: 38, value: percVal },
+            ];
+
+            [...percEvents].forEach((item, i) => {
+              track.splice(insertIndex, 0, item);
+              incrementIndexes(insertIndex, trackInfo.indexes, "percOverrideIdxs");
+              trackInfo.indexes.percOverrideIdxs[i] = insertIndex;
+              insertIndex++;
+            });
+          }
+        }
+
+        channelSettingsApplied[noteCh] = true;
       }
 
       if (trackInfo.newBank !== undefined) {
