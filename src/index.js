@@ -418,8 +418,13 @@ function createInstrumentSelectNode(curBank, curProg, cb) {
   let progs = curBank ? programs[curBank] : programs[0];
   setupProgramSelect(curBank, curProg, progSelect)
 
-  bankSelect.addEventListener("change", function() { setupProgramSelect(this.value, this.nextElementSibling.value, this.nextElementSibling); cb(this.value, this.nextElementSibling.value); });
-  progSelect.addEventListener("change", function() { cb(this.previousElementSibling.value, this.value); });
+  bankSelect.addEventListener("change", function() {
+    setupProgramSelect(this.value, progSelect.value, progSelect);
+    cb(this.value, progSelect.value);
+  });
+  progSelect.addEventListener("change", function() {
+    cb(bankSelect.value, this.value);
+  });
 
   container.appendChild(bankSelect);
   container.appendChild(progSelect);
@@ -853,8 +858,13 @@ function createInstrumentSelects(curBank, curProg, cb) {
   let progs = curBank ? programs[curBank] : programs[0];
   setupProgramSelect(curBank, curProg, progSelect)
 
-  bankSelect.addEventListener("change", function() { setupProgramSelect(this.value, this.nextElementSibling.value, this.nextElementSibling); cb(this.value, this.nextElementSibling.value); });
-  progSelect.addEventListener("change", function() { cb(this.previousElementSibling.value, this.value); });
+  bankSelect.addEventListener("change", function() {
+    setupProgramSelect(this.value, progSelect.value, progSelect);
+    cb(this.value, progSelect.value);
+  });
+  progSelect.addEventListener("change", function() {
+    cb(bankSelect.value, this.value);
+  });
 
   return { bankSelect, progSelect };
 }
